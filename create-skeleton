@@ -1,114 +1,285 @@
 #!/usr/bin/env bash
-# create-skeleton.sh - Modern Python project scaffolder
-# Usage: ./create-skeleton.sh PROJECT_NAME [--api] [--db]
-
+# Standalone Python CLI scaffolder.
 set -euo pipefail
+umask 077
 
-PROJECT_NAME="${1:-}"
-WITH_API=false
-WITH_DB=false
+VERSION="2.1.0"
 
-# Parse flags
-shift || true
-while [[ $# -gt 0 ]]; do
-    case $1 in
-        --api) WITH_API=true; shift ;;
-        --db)  WITH_DB=true; shift ;;
-        *) echo "Unknown option: $1"; exit 1 ;;
+# --------------------------------------------------
+# CLI
+# --------------------------------------------------
+
+usage() {
+    printf '%s\n' \
+        'Usage: create-skeleton PROJECT_NAME [OPTIONS]' \
+        '' \
+        'Options:' \
+        '  --api          Include API dependencies' \
+        '  --db           Include database dependencies' \
+        '  --no-install   Skip dependency installation' \
+        '  --no-git       Skip Git initialization' \
+        '  --help         Show help' \
+        '  --version      Show version'
+}
+
+fail() {
+    printf 'Error: %s\n' "$*" >&2
+    exit 1
+}
+
+if [[ ${1:-} == --help ]]; then
+    usage
+    exit 0
+fi
+
+if [[ ${1:-} == --version ]]; then
+    printf '%s\n' "$VERSION"
+    exit 0
+fi
+
+[[ $# -gt 0 ]] || {
+    usage >&2
+    exit 1
+}
+
+name=$1
+shift
+
+# --------------------------------------------------
+# Input validation
+# --------------------------------------------------
+
+[[ $name =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ ]] \
+    || fail 'Use lowercase letters, digits and single hyphens.'
+
+package=${name//-/_}
+
+case "$package" in
+    and|as|assert|async|await|break|class|continue|def|del|\
+    elif|else|except|finally|for|from|global|if|import|in|\
+    is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)
+        fail 'Reserved Python keyword'
+        ;;
+esac
+
+# --------------------------------------------------
+# Options
+# --------------------------------------------------
+
+api=false
+db=false
+install=true
+git_init=true
+
+while (($#)); do
+    case "$1" in
+        --api)
+            api=true
+            ;;
+        --db)
+            db=true
+            ;;
+        --no-install)
+            install=false
+            ;;
+        --no-git)
+            git_init=false
+            ;;
+        *)
+            fail "Unknown option: $1"
+            ;;
     esac
+    shift
 done
 
-if [[ -z "$PROJECT_NAME" ]]; then
-    cat << 'USAGE'
-Usage: create-skeleton.sh PROJECT_NAME [OPTIONS]
+# --------------------------------------------------
+# Prerequisites
+# --------------------------------------------------
 
-Options:
-  --api    Include httpx, pydantic-settings for API work
-  --db     Include SQLAlchemy 2.x, Alembic, psycopg
-
-Examples:
-  create-skeleton.sh my-tool
-  create-skeleton.sh my-api --api
-  create-skeleton.sh my-service --db
-  create-skeleton.sh my-app --api --db
-USAGE
-    exit 1
+if $install; then
+    command -v uv >/dev/null || fail 'uv is required'
 fi
 
-if [[ -d "$PROJECT_NAME" ]]; then
-    echo "Error: Directory '$PROJECT_NAME' already exists"
-    exit 1
+if $git_init; then
+    command -v git >/dev/null || fail 'git is required'
 fi
 
-PACKAGE_NAME="${PROJECT_NAME//-/_}"
+# --------------------------------------------------
+# Project structure
+# --------------------------------------------------
 
-echo "Creating Python project: $PROJECT_NAME"
-echo "Package name: $PACKAGE_NAME"
-[[ $WITH_API == true ]] && echo "Including API dependencies (httpx, pydantic-settings)"
-[[ $WITH_DB == true ]] && echo "Including database dependencies (SQLAlchemy 2.x, Alembic)"
-echo ""
+mkdir -- "$name" \
+    || fail 'Target already exists or cannot be created'
 
-# Create src-layout structure
-mkdir -p "$PROJECT_NAME/src/$PACKAGE_NAME"
-cd "$PROJECT_NAME"
+trap 'printf "Generation failed; inspect %s (not automatically deleted).\n" "$name" >&2' ERR
 
-# Create py.typed marker for PEP 561 compliance
-touch "src/$PACKAGE_NAME/py.typed"
+cd -- "$name"
 
-# Create main.py
-cat > "src/$PACKAGE_NAME/main.py" << 'EOPY'
-"""Main CLI entrypoint."""
+mkdir -p "src/$package" tests
+
+printf '"""CLI package."""\n' > "src/$package/__init__.py"
+
+touch "src/$package/py.typed"
+
+# --------------------------------------------------
+# CLI application
+# --------------------------------------------------
+
+cat > "src/$package/main.py" <<'PYTHON'
+"""CLI entrypoint."""
+
+import sys
+
 import click
 from loguru import logger
+from rich.console import Console
+
+
+def configure_logging(verbose: bool, quiet: bool, no_color: bool) -> None:
+    """Configure secure application logging."""
+    level = "INFO"
+
+    if verbose:
+        level = "DEBUG"
+    elif quiet:
+        level = "WARNING"
+
+    logger.remove()
+    logger.add(
+        sys.stderr,
+        level=level,
+        diagnose=False,
+        backtrace=False,
+        colorize=False if no_color else None,
+    )
 
 
 @click.command()
-@click.option("--verbose", "-v", is_flag=True, help="Enable verbose logging")
-def main(verbose: bool) -> None:
+@click.option("--verbose", "-v", is_flag=True, help="Enable debug logging")
+@click.option("--quiet", "-q", is_flag=True, help="Suppress informational logs")
+@click.option("--no-color", is_flag=True, help="Disable terminal colors")
+def main(verbose: bool, quiet: bool, no_color: bool) -> None:
     """Your CLI tool."""
-    if verbose:
-        logger.enable("")
-    else:
-        logger.disable("")
-    
-    logger.info("Starting {}", __package__)
-    click.echo("CLI is running")
+    if verbose and quiet:
+        raise click.UsageError("--verbose and --quiet are mutually exclusive")
 
+    configure_logging(verbose, quiet, no_color)
+
+    logger.debug("Starting CLI")
+
+    console = Console(
+        no_color=True if no_color else None,
+        color_system=None if no_color else "auto",
+        markup=False,
+        highlight=False,
+    )
+
+    console.print("CLI is running")
+PYTHON
+
+cat > "src/$package/__main__.py" <<'PYTHON'
+"""Module entrypoint."""
+
+from .main import main
 
 if __name__ == "__main__":
     main()
-EOPY
+PYTHON
 
-# Build dependencies list
-DEPS=(
-    "click"
-    "loguru"
-    "rich"
+# --------------------------------------------------
+# Smoke tests
+# --------------------------------------------------
+
+cat > tests/test_cli.py <<EOF
+"""CLI smoke tests."""
+
+from click.testing import CliRunner
+
+from $package.main import main
+
+
+def test_help() -> None:
+    result = CliRunner().invoke(main, ["--help"])
+    assert result.exit_code == 0
+    assert "Usage:" in result.output
+
+
+def test_run() -> None:
+    result = CliRunner().invoke(main, ["--no-color"])
+    assert result.exit_code == 0
+    assert "CLI is running" in result.output
+
+
+def test_conflicting_flags() -> None:
+    result = CliRunner().invoke(main, ["--quiet", "--verbose"])
+    assert result.exit_code == 2
+
+
+def test_verbose() -> None:
+    result = CliRunner().invoke(main, ["--verbose"])
+    assert result.exit_code == 0
+
+
+def test_quiet() -> None:
+    result = CliRunner().invoke(main, ["--quiet"])
+    assert result.exit_code == 0
+EOF
+
+# --------------------------------------------------
+# Dependencies
+# --------------------------------------------------
+
+deps=(
+    click
+    loguru
+    rich
 )
 
-[[ $WITH_API == true ]] && DEPS+=("httpx" "pydantic-settings" "python-dotenv")
-[[ $WITH_DB == true ]] && DEPS+=("sqlalchemy>=2.0" "alembic" "psycopg[binary]")
+if $api; then
+    deps+=(
+        httpx
+        pydantic-settings
+        python-dotenv
+    )
+fi
 
-DEPS_STR=$(printf '"%s",' "${DEPS[@]}")
-DEPS_STR="${DEPS_STR%,}"
+if $db; then
+    deps+=(
+        'sqlalchemy>=2.0'
+        alembic
+        'psycopg[binary]'
+    )
+fi
 
-# Create pyproject.toml
-cat > pyproject.toml << EOTOML
+# --------------------------------------------------
+# Python project configuration
+# --------------------------------------------------
+
+{
+    cat <<EOF
 [project]
-name = "$PROJECT_NAME"
+name = "$name"
 version = "0.1.0"
-description = "A Python CLI tool"
+description = "Python CLI tool"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    $DEPS_STR,
+EOF
+
+    printf '    "%s",\n' "${deps[@]}"
+
+    cat <<EOF
 ]
 
 [project.scripts]
-$PACKAGE_NAME = "$PACKAGE_NAME.main:main"
+$package = "$package.main:main"
 
-[tool.uv]
-package = true
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/$package"]
 
 [dependency-groups]
 dev = [
@@ -121,216 +292,451 @@ dev = [
     "ptpython",
 ]
 
-# Ruff configuration - replaces black, isort, flake8
 [tool.ruff]
 target-version = "py313"
-src = ["src"]
-exclude = [".venv", "__pycache__", ".mypy_cache", ".pytest_cache", "dist"]
 line-length = 100
+src = ["src"]
 
 [tool.ruff.lint]
 select = [
-    "E",      # pycodestyle errors
-    "F",      # pyflakes
-    "W",      # pycodestyle warnings
-    "I",      # isort
-    "UP",     # pyupgrade
-    "B",      # flake8-bugbear
-    "C4",     # flake8-comprehensions
-    "SIM",    # flake8-simplify
-    "PL",     # pylint
-    "RUF",    # ruff-specific rules
+    "E",
+    "F",
+    "W",
+    "I",
+    "UP",
+    "B",
+    "C4",
+    "SIM",
+    "PL",
+    "RUF",
+    "S",
+    "BLE",
+    "PTH",
 ]
-ignore = [
-    "E501",   # Line too long - handled by formatter
-]
+ignore = ["E501"]
 
-[tool.ruff.lint.isort]
-combine-as-imports = true
-known-first-party = ["$PACKAGE_NAME"]
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "PLR2004"]
 
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
-
-# Mypy configuration
 [tool.mypy]
 python_version = "3.13"
-warn_unused_configs = true
-warn_redundant_casts = true
-warn_unused_ignores = true
-disallow_untyped_defs = true
-no_implicit_optional = true
-check_untyped_defs = true
-strict_optional = true
+strict = true
+warn_unreachable = true
 files = ["src"]
 
-# pytest configuration
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-python_files = ["test_*.py"]
-python_functions = ["test_*"]
-addopts = "--cov=$PACKAGE_NAME --cov-report=term-missing"
-EOTOML
+addopts = "--cov=$package --cov-report=term-missing"
+EOF
+} > pyproject.toml
 
-# Create Makefile
-cat > Makefile << 'EOMAKE'
-.PHONY: install check format lint type audit security test clean
+printf '3.13\n' > .python-version
+
+# --------------------------------------------------
+# Git ignore
+# --------------------------------------------------
+
+cat > .gitignore <<'EOF'
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Development caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Coverage
+.coverage
+.coverage.*
+htmlcov/
+
+# Build artifacts
+build/
+dist/
+
+# Security reports
+reports/
+
+# Operating system
+.DS_Store
+EOF
+
+# --------------------------------------------------
+# Gitleaks configuration
+# Compatible with Gitleaks 8.16
+# --------------------------------------------------
+
+cat > .gitleaks.toml <<'EOF'
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Generated local environments and caches"
+paths = ['(^|[\\/])(\.venv|\.git|\.pytest_cache|\.mypy_cache|\.ruff_cache|__pycache__)([\\/]|$)']
+EOF
+
+# --------------------------------------------------
+# Makefile
+# --------------------------------------------------
+
+cat > Makefile <<'MAKEFILE'
+.DEFAULT_GOAL := help
+
+UV ?= uv
+GITLEAKS ?= gitleaks
+
+RUN := $(UV) run --locked --no-sync
+
+.PHONY: help \
+        install lock lock-check env-check \
+        format format-check fix lint typecheck test \
+        sast sca sca-lock \
+        secrets secrets-staged secrets-history \
+        sbom security supply-chain check ci \
+        type audit clean
+
+# --------------------------------------------------
+# Help
+# --------------------------------------------------
+
+help:
+	@printf '%s\n' \
+		'Development:' \
+		'  install          Sync locked dependencies' \
+		'  lock             Resolve and update lockfile' \
+		'  lock-check       Validate lockfile' \
+		'  env-check        Validate installed environment' \
+		'  format           Format source code' \
+		'  fix              Apply lint fixes' \
+		'  format-check     Verify formatting' \
+		'  lint             Run Ruff' \
+		'  typecheck        Run mypy' \
+		'  test             Run pytest' \
+		'' \
+		'Security:' \
+		'  sast             Static application security testing' \
+		'  sca              Audit locked external dependencies' \
+		'  sca-lock         Audit locked external dependencies' \
+		'  secrets          Scan working directory' \
+		'  secrets-staged   Scan staged Git changes' \
+		'  secrets-history  Scan available Git history' \
+		'  sbom             Generate CycloneDX SBOM' \
+		'' \
+		'Quality gates:' \
+		'  security         Run local security checks' \
+		'  supply-chain     Run dependency and environment checks' \
+		'  check            Run local quality and security gates' \
+		'  ci               Run extended CI verification' \
+		'' \
+		'Maintenance:' \
+		'  clean            Remove generated artifacts' \
+		'' \
+		'Compatibility aliases:' \
+		'  type             Alias for typecheck' \
+		'  audit            Alias for sca'
+
+# --------------------------------------------------
+# Dependency management
+# --------------------------------------------------
 
 install:
-	uv sync
+	$(UV) sync --locked
 
-format:
-	uv run ruff format .
+lock:
+	$(UV) lock
 
-fix:
-	uv run ruff check --fix .
+lock-check:
+	$(UV) lock --check
 
-lint:
-	uv run ruff check .
+env-check: lock-check
+	$(UV) sync --locked --check
 
-type:
-	uv run mypy .
+# --------------------------------------------------
+# Code quality
+# --------------------------------------------------
 
-audit:
-	uv run pip-audit
+format: env-check
+	$(RUN) ruff format .
 
-security:
-	uv run bandit -r src/ -ll
+fix: env-check
+	$(RUN) ruff check --fix .
 
-test:
-	uv run pytest
+format-check: env-check
+	$(RUN) ruff format --check .
 
-check: format lint type audit security
-	@echo "All checks passed"
+lint: env-check
+	$(RUN) ruff check .
+
+typecheck: env-check
+	$(RUN) mypy src/
+
+test: env-check
+	$(RUN) pytest
+
+# --------------------------------------------------
+# Application security
+# --------------------------------------------------
+
+sast: env-check
+	$(RUN) bandit -r src/
+
+# Audit locked external dependencies.
+#
+# Do not audit the installed editable project against
+# PyPI. Strict mode treats skipped editable packages
+# as collection failures.
+#
+# Use a single implementation for both targets.
+
+sca: sca-lock
+
+sca-lock: env-check
+	mkdir -p reports
+	$(UV) export --locked \
+		--all-groups \
+		--all-extras \
+		--no-emit-project \
+		--format requirements-txt \
+		--output-file reports/requirements.txt
+	$(RUN) pip-audit \
+		--strict \
+		--require-hashes \
+		--disable-pip \
+		-r reports/requirements.txt
+
+# --------------------------------------------------
+# Secret detection
+# Compatible with Gitleaks 8.16
+# --------------------------------------------------
+
+secrets:
+	$(GITLEAKS) detect \
+		--source . \
+		--no-git \
+		--config .gitleaks.toml \
+		--redact
+
+secrets-staged:
+	$(GITLEAKS) protect \
+		--source . \
+		--config .gitleaks.toml \
+		--staged \
+		--redact
+
+secrets-history:
+	@test "$$(git rev-parse --is-shallow-repository)" = false || { \
+		echo 'Full Git history required' >&2; \
+		exit 1; \
+	}
+	$(GITLEAKS) detect \
+		--source . \
+		--config .gitleaks.toml \
+		--log-opts='--all' \
+		--redact
+
+# --------------------------------------------------
+# Software supply chain
+# --------------------------------------------------
+
+# Runtime dependency inventory.
+# Include optional extras, exclude development groups.
+
+sbom: lock-check
+	mkdir -p reports
+	$(UV) export --locked \
+		--no-default-groups \
+		--all-extras \
+		--format cyclonedx1.5 \
+		--output-file reports/sbom.cdx.json
+
+# --------------------------------------------------
+# Quality gates
+# --------------------------------------------------
+
+security: env-check sast sca secrets
+
+supply-chain: env-check sca sbom
+
+check: env-check format-check lint typecheck test security
+
+ci: check secrets-history sbom
+
+# --------------------------------------------------
+# Compatibility aliases
+# --------------------------------------------------
+
+type: typecheck
+
+audit: sca
+
+# --------------------------------------------------
+# Maintenance
+# --------------------------------------------------
 
 clean:
-	rm -rf .venv dist .pytest_cache .mypy_cache .ruff_cache
-	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
-	find . -type f -name "*.pyc" -delete
-EOMAKE
+	rm -rf build dist reports \
+		.pytest_cache \
+		.mypy_cache \
+		.ruff_cache \
+		.coverage \
+		htmlcov
+MAKEFILE
 
-# Create README.md
-cat > README.md << EORM
-# $PROJECT_NAME
+# --------------------------------------------------
+# Documentation
+# --------------------------------------------------
 
-Modern Python CLI tool.
+cat > README.md <<EOF
+# $name
 
-## Stack
+Python CLI using Click, Rich and Loguru.
 
-- **uv** - Fast dependency management
-- **Ruff** - Linting and formatting (replaces black + isort + flake8)
-- **mypy** - Strict type checking
-- **click** - CLI framework
-- **loguru** - Logging
-- **rich** - Terminal UI
+## Requirements
 
-## Quick Start
+- Python 3.13
+- uv
+- GNU Make
+- Git
+- Gitleaks with 8.16-compatible command syntax
+
+On Ubuntu:
 
 \`\`\`bash
-# Install dependencies
-make install
+sudo apt install git make gitleaks
+\`\`\`
 
-# Run the CLI
-uv run $PACKAGE_NAME --help
+## Installation
+
+For a project with an existing lockfile:
+
+\`\`\`bash
+make install
+\`\`\`
+
+For a newly generated project without a lockfile:
+
+\`\`\`bash
+make lock
+make install
+\`\`\`
+
+Commit uv.lock to version control.
+
+## Usage
+
+\`\`\`bash
+uv run $package --help
+uv run $package --verbose
+uv run $package --quiet
+uv run $package --no-color
 \`\`\`
 
 ## Development
 
 \`\`\`bash
-# Format code
 make format
-
-# Run all checks
+make fix
 make check
-
-# Run tests
-make test
-
-# Clean build artifacts
-make clean
-\`\`\`
-
-## Project Structure
-
-\`\`\`
-$PROJECT_NAME/
-├── src/
-│   └── $PACKAGE_NAME/
-│       ├── main.py      # CLI entrypoint
-│       └── py.typed     # PEP 561 type marker
-├── tests/
-├── pyproject.toml       # Project configuration
-├── Makefile             # Development commands
-└── README.md
-\`\`\`
-
-## Philosophy
-
-- Default configurations over custom optimization
-- Maintainability over perfection
-- Standard tools over exotic dependencies
-- Type safety enforced via mypy strict mode
-- src-layout for proper packaging
-
-## Adding Dependencies
-
-\`\`\`bash
-# Runtime dependency
-uv add package-name
-
-# Development dependency
-uv add --dev package-name
 \`\`\`
 
 ## Security
 
 \`\`\`bash
-# Audit dependencies for known vulnerabilities
-make audit
-
-# Static security analysis
 make security
+make supply-chain
+make secrets-staged
+make secrets-history
 \`\`\`
-EORM
 
-# Fetch Python.gitignore
-echo "Fetching Python.gitignore from GitHub..."
-if command -v curl &> /dev/null; then
-    curl -sL https://raw.githubusercontent.com/github/gitignore/main/Python.gitignore -o .gitignore
-elif command -v wget &> /dev/null; then
-    wget -q https://raw.githubusercontent.com/github/gitignore/main/Python.gitignore -O .gitignore
-else
-    echo "Warning: curl/wget not found, creating basic .gitignore"
-    cat > .gitignore << 'EOGI'
-__pycache__/
-*.py[cod]
-*$py.class
-.venv/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-dist/
-*.egg-info/
-.DS_Store
-EOGI
+Security controls:
+
+- Ruff security rules and Bandit for static analysis.
+- pip-audit for known vulnerabilities in locked dependencies.
+- Gitleaks for working directory and Git secret detection.
+- uv for lockfile and environment validation.
+- CycloneDX for software component inventory.
+
+The dependency audit excludes the local project package from
+PyPI vulnerability lookup. Strict mode remains enabled.
+
+The SBOM includes runtime dependencies and optional extras.
+Development dependency groups are excluded.
+
+Audit coverage depends on the vulnerability database,
+Python version and platform.
+
+Security checks do not intentionally modify source code,
+the lockfile or installed dependencies.
+
+Reports and caches are local artifacts.
+
+## CI
+
+\`\`\`bash
+make install
+make ci
+\`\`\`
+
+Git history scanning requires a non-shallow checkout
+with the relevant branches and references available.
+
+Run make help for all available commands.
+EOF
+
+# --------------------------------------------------
+# Installation
+# --------------------------------------------------
+
+if $install; then
+    uv sync
+
+    # Normalize generated code before the initial commit.
+    uv run --locked --no-sync ruff check --fix .
+    uv run --locked --no-sync ruff format .
 fi
 
-# Initialize Git
-echo "Initializing Git repository..."
-git init -q
-git add .
-git commit -q -m "batman"
+# --------------------------------------------------
+# Git initialization
+# --------------------------------------------------
 
-# Initialize uv environment
-echo "Initializing uv environment..."
-uv sync --quiet
+if $git_init; then
+    git init -q
+    git add -- .
+    git commit -q -m 'batman'
+fi
 
-echo ""
-echo "Project created successfully"
-echo ""
-echo "Next steps:"
-echo "  cd $PROJECT_NAME"
-echo "  make check"
-echo "  uv run $PACKAGE_NAME"
-echo ""
+# --------------------------------------------------
+# Summary
+# --------------------------------------------------
+
+printf '\nCreated %s\n\n' "$name"
+
+printf '%s\n' \
+    "  cd $name" \
+    '  make help'
+
+if $install; then
+    printf '%s\n' '  make check'
+else
+    printf '%s\n' \
+        '  make lock' \
+        '  make install' \
+        '  make check'
+fi
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    printf '\n%s\n' \
+        'Gitleaks is not installed.' \
+        'On Ubuntu: sudo apt install gitleaks'
+fi
+

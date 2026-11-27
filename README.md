@@ -1,255 +1,195 @@
 # create-python-skeleton
 
-Bash script for scaffolding modern Python CLI projects with sensible defaults.
+A lightweight, security-conscious Python CLI scaffolder using Bash, uv and GNU Make.
 
-## Philosophy
+## Features
 
-- Standard configurations over custom optimization
-- Maintainability over complexity
-- Modern tooling with minimal dependencies
-- src-layout for proper packaging
-- Everything needed, nothing more
-
-## Requirements
-
-- bash
-- git
-- uv (install via: curl -LsSf https://astral.sh/uv/install.sh | sh)
-- curl or wget (for fetching .gitignore)
+- Python 3.13 and `src/` layout
+- Click, Rich and Loguru
+- Dependency management with uv
+- Hatchling build backend
+- Ruff, strict mypy and pytest
+- Bandit for static security analysis
+- pip-audit for dependency vulnerability scanning
+- Gitleaks for secret detection
+- CycloneDX SBOM generation
+- Secure logging defaults
+- Git initialization
 
 ## Installation
+
+Requirements: Bash, uv, Git, GNU Make and Gitleaks.
+
+On Ubuntu:
+
 ```bash
-# Download
-curl -O https://raw.githubusercontent.com/falkowich/create-python-skeleton/main/create-skeleton
+sudo apt install git make gitleaks
+```
 
-# Make executable
-chmod +x create-skeleton
+Install the scaffolder:
 
-# Move to PATH
-mv create-skeleton ~/bin/create-skeleton
-
-# If ~/bin doesn't exist:
-mkdir -p ~/bin
-mv create-skeleton ~/bin/create-skeleton
-
-# Add to PATH (add to ~/.bashrc or ~/.zshrc for persistence)
-export PATH="$HOME/bin:$PATH"
+```bash
+git clone https://github.com/falkowich/create-python-skeleton.git
+cd create-python-skeleton
+install -Dm755 create-skeleton ~/.local/bin/create-skeleton
 ```
 
 ## Usage
+
 ```bash
 create-skeleton PROJECT_NAME [OPTIONS]
 ```
 
 ### Options
 
-- `--api` - Include httpx and pydantic-settings for API work
-- `--db` - Include SQLAlchemy 2.x, Alembic, and psycopg for database work
+| Switch | Description |
+|---|---|
+| `--api` | Include HTTPX, Pydantic Settings and python-dotenv |
+| `--db` | Include SQLAlchemy, Alembic and Psycopg |
+| `--no-install` | Skip dependency resolution and installation |
+| `--no-git` | Skip Git initialization |
+| `--help` | Show usage |
+| `--version` | Show version |
 
 ### Examples
+
 ```bash
-# Basic CLI tool
-create-skeleton my-tool
-
-# API client/server
-create-skeleton my-api --api
-
-# Database-backed service
-create-skeleton my-service --db
-
-# Full-stack application
-create-skeleton my-app --api --db
+create-skeleton my-project
+create-skeleton api-client --api
+create-skeleton database-tool --db
+create-skeleton service-tool --api --db
+create-skeleton review-project --no-install --no-git
 ```
 
-## What Gets Created
-```
-project-name/
+## Dependencies
+
+| Group | Packages |
+|---|---|
+| Runtime | click, rich, loguru |
+| API | httpx, pydantic-settings, python-dotenv |
+| Database | sqlalchemy, alembic, psycopg |
+| Development | ruff, mypy, pytest, pytest-cov, ptpython |
+| Security | bandit, pip-audit |
+| External | gitleaks |
+
+## Generated structure
+
+```text
+my-project/
+├── .gitignore
+├── .gitleaks.toml
+├── .python-version
+├── Makefile
+├── README.md
+├── pyproject.toml
+├── uv.lock
 ├── src/
-│   └── project_name/
-│       ├── main.py           # CLI entrypoint with click
-│       └── py.typed          # PEP 561 type marker
-├── tests/
-├── pyproject.toml            # uv-native configuration
-├── Makefile                  # Development commands
-├── README.md                 # Project documentation
-└── .gitignore                # Python.gitignore from GitHub
+│   └── my_project/
+│       ├── __init__.py
+│       ├── __main__.py
+│       ├── main.py
+│       └── py.typed
+└── tests/
+    └── test_cli.py
 ```
 
-### Initial Git Commit
+## CLI switches
 
-The script initializes a git repository with the message "batman".
-
-## Technology Stack
-
-### Core Dependencies
-
-- **click** - CLI framework
-- **loguru** - Better logging than stdlib
-- **rich** - Terminal formatting
-
-### Optional Dependencies
-
-With `--api`:
-- **httpx** - Modern async HTTP client
-- **pydantic-settings** - Configuration management
-- **python-dotenv** - Environment variables
-
-With `--db`:
-- **SQLAlchemy 2.x** - Database ORM
-- **Alembic** - Database migrations
-- **psycopg[binary]** - PostgreSQL adapter
-
-### Development Tools
-
-- **Ruff** - Fast Python linter and formatter (replaces black + isort + flake8)
-- **mypy** - Static type checker (strict mode)
-- **pip-audit** - Dependency vulnerability scanner
-- **bandit** - Security issue finder
-- **pytest** - Test framework
-- **pytest-cov** - Coverage reporting
-- **ptpython** - Better REPL
-
-## Design Decisions
-
-### Why src-layout?
-
-- Recommended by PyPA (Python Packaging Authority)
-- Prevents accidental imports of uninstalled code
-- Forces proper packaging from day one
-- Industry standard for modern Python projects
-
-### Why uv?
-
-- 10-100x faster than pip/poetry
-- Native Python 3.13 support
-- Simple dependency management
-- No complex lock files to maintain
-
-### Why Ruff?
-
-- Replaces black, isort, and flake8 in one tool
-- 10-100x faster than alternatives
-- Actively maintained
-- Good enough defaults
-
-### Why Not X?
-
-**No pre-commit hooks**
-- Adds complexity
-- Manual `make check` is sufficient
-- Easy to add later if needed
-
-**No Docker/containers**
-- Not all projects need it
-- Easy to add when required
-- Keeps skeleton simple
-
-**No tox/nox**
-- Single Python version target (3.13)
-- CI/CD handles multi-version if needed
-- Reduces local complexity
-
-**No poetry**
-- uv is faster and simpler
-- Less TOML complexity
-- Better for Python 3.13+
-
-## Generated Project Commands
-
-After creating a project, these Makefile commands are available:
 ```bash
-make install   # Install dependencies with uv
-make format    # Format code with ruff
-make lint      # Lint code with ruff
-make type      # Type check with mypy
-make audit     # Check for vulnerabilities
-make security  # Run bandit security checks
-make test      # Run pytest
-make check     # Run all checks
-make clean     # Remove build artifacts
+uv run my_project --help
+uv run my_project --verbose
+uv run my_project --quiet
+uv run my_project --no-color
 ```
 
-## Philosophy
+| Switch | Description |
+|---|---|
+| `--verbose`, `-v` | Enable debug logging |
+| `--quiet`, `-q` | Reduce logging verbosity |
+| `--no-color` | Disable colored output |
+| `--help` | Show CLI help |
 
-This scaffolder follows the principle of "good enough" over "perfect":
+## Make targets
 
-- Default configurations work for 90% of use cases
-- Easy for the next person to understand
-- Standard tools over exotic dependencies
-- Maintainability over optimization
-- Simple over clever
+### Development
 
-If you need optimization, you'll know when. Start simple.
+| Target | Description |
+|---|---|
+| `make install` | Synchronize locked dependencies |
+| `make lock` | Resolve dependencies |
+| `make lock-check` | Validate lockfile |
+| `make env-check` | Validate installed environment |
+| `make format` | Format source code |
+| `make format-check` | Verify formatting |
+| `make fix` | Apply lint fixes |
+| `make lint` | Run Ruff |
+| `make typecheck` | Run mypy |
+| `make test` | Run pytest with coverage |
+| `make clean` | Remove generated artifacts |
+| `make help` | Show available targets |
 
-## src-layout vs flat-layout
+### Security and supply chain
 
-This tool uses src-layout (recommended by PyPA) instead of the older flat-layout:
+| Target | Description |
+|---|---|
+| `make sast` | Bandit static security analysis |
+| `make sca` | Audit locked external dependencies |
+| `make sca-lock` | Export and audit locked dependencies |
+| `make secrets` | Scan working directory |
+| `make secrets-staged` | Scan staged Git changes |
+| `make secrets-history` | Scan available Git history |
+| `make sbom` | Generate CycloneDX SBOM |
+| `make security` | Run security checks |
+| `make supply-chain` | Run dependency checks and generate SBOM |
+| `make check` | Run local quality and security gates |
+| `make ci` | Run extended verification |
 
-**src-layout (modern):**
+## Security defaults
+
+- Strict dependency auditing, excluding the local project package.
+- Locked runtime and development dependencies.
+- No implicit dependency synchronization during verification.
+- Redacted Gitleaks findings.
+- Secure Loguru exception configuration.
+- Restricted project name validation.
+- Restrictive file creation permissions.
+- No automatic deletion of partially generated projects.
+
+Security reports are stored in `reports/` and excluded from Git.
+
+Gitleaks uses 8.16-compatible command syntax, targeting Ubuntu 26.04. A recent uv release supporting CycloneDX exports is required.
+
+These controls provide a development security baseline, not a guarantee of application or supply chain security.
+
+## Typical workflow
+
+```bash
+create-skeleton my-project --api
+cd my-project
+
+make fix
+make format
+make check
+make supply-chain
 ```
-project/
-├── src/
-│   └── package/
-│       └── module.py
-└── pyproject.toml
+
+Update dependencies:
+
+```bash
+uv lock --upgrade
+make install
+make check
 ```
 
-**flat-layout (legacy):**
-```
-project/
-├── package/
-│   └── module.py
-└── pyproject.toml
-```
+## Design philosophy
 
-Benefits of src-layout:
-- Prevents accidental imports from uninstalled package
-- Forces testing against installed code
-- Avoids "works locally but not when installed" bugs
+- Minimal infrastructure.
+- Opinionated development defaults.
+- Explicit dependency management.
+- Visible security controls.
+- No mandatory Docker, CI/CD or Git hooks.
+- Generated projects remain standalone.
 
-## Comparison with Other Tools
+---
 
-| Feature | create-skeleton | cookiecutter | poetry new |
-|---------|----------------|--------------|------------|
-| Speed | Fast (bash) | Slow (Python) | Medium |
-| Dependencies | None (bash + uv) | Many | poetry |
-| Complexity | Low | High | Medium |
-| Customization | Edit script | Templates | Limited |
-| Maintenance | Single file | Template repo | Tool updates |
-| Layout | src-layout | Configurable | flat-layout |
-
-## Requirements for Generated Projects
-
-- Python 3.13+
-- Linux/macOS (Windows via WSL)
-
-## Maintenance
-
-The script uses standard Python .gitignore from GitHub's official repository. This ensures compatibility with common Python tooling without manual updates.
-
-## License
-
-Public domain. Use it, modify it, distribute it.
-
-## Contributing
-
-This is a personal tool. Fork it and make it yours.
-
-## Anti-Goals
-
-This script explicitly does NOT:
-- Support multiple Python versions (use 3.13+)
-- Include frontend frameworks
-- Add CI/CD configurations (too project-specific)
-- Create virtual environments manually (uv handles this)
-- Add pre-commit hooks (manual checks via Makefile)
-- Include Docker/containers (add when needed)
-- Use flat-layout (src-layout is modern standard)
-
-Keep it simple.
-
-## References
-
-- [PyPA src-layout documentation](https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/)
-- [uv documentation](https://docs.astral.sh/uv/)
-- [Ruff documentation](https://docs.astral.sh/ruff/)
+Bash + uv + Make. Keep it simple.
